@@ -1,0 +1,231 @@
+
+	
+
+
+			Data Analysis of DVD Warehouse 
+Summary: 
+ The objective of this report is to identify trends in active users over a four-month period from May to September 2005, clarifying whether DVD Warehouse’s active users are trending upward or downward. It also provides a detailed look into which users are considered active and their rental activities. This report seeks to help DVD Warehouse manage churn by comparing rental activity of active users against that of inactive users, and by reviewing the rental activity of those who are no longer active to identify possible churn trends.
+
+Keywords: 
+Active users are defined as users who have an active status of one, and have made at least one rental during the duration of the period.
+
+Summary Table Fields:
+	A summary table will show the count of active users per month. Displaying the following fields: 
+	
+
+Detailed Table Fields:
+	A detailed table will show active users, rentals made by them, return dates,  and customer data. Displaying the following fields: 
+
+
+Datatypes and Definitions :
+
+Summary Table:
+		
+
+
+
+Detailed Table:
+
+
+Definitions:
+Month: the month in which rentals were made
+Year: the year in which rentals were made
+Customer_id: the unique number that identifies a customer
+Rent_id: the unique number that identifies a rental
+Return_date: the date a customer returned a rental
+First_name: customer’s first name
+Last_name: customer’s last name
+Status: 0 or 1, representing whether a customer is active or inactive 
+
+
+Parent Tables:
+This report will display a summary table and detailed table which both are populated by the customer and rental tables.
+
+Transformations:
+The active field is transformed to make the status more concise and clear. The raw values of 0 and 1 do not provide context. Transforming the field into “active” or “not active” improves readability, and provides context. 
+
+Business Use Case for Each Table:
+
+The summary table shows the overall trend of active users, defining whether the trend is upward or downward. If the monthly trend is downward, further investigation into detailed user activity is needed to determine causes.The detailed table provides insights into the activity of current customers, such as how often they are renting. It also shows the activity of inactive users, including the last time they rented. This information can be used to determine whether there is an opportunity to recover customers.Based on the trends in the detailed table, recovery efforts should begin if there is a significant transition toward churn. Rental activity of current customers should also be reviewed; if they are renting often, advertising can be rerouted to keep them engaged. More data may be collected to clarify why some customers are not churning.
+
+
+Refresh TImeline:
+
+Stakeholders should refresh the summary table monthly, since its data reflects monthly trends. Refreshing should occur at the end of each month to include all relevant data. The detailed table should be refreshed bi-weekly. While new customers may be added daily, bi-weekly refreshes allow time to capture churn activity. Monthly or quarterly refreshes would be too slow to detect churn, while weekly or daily refreshes would not provide enough data to identify meaningful patterns.
+
+
+
+
+Functions:
+This function transforms the rental_date  integer month into a char month.
+
+Create or replace function bin_to_char(yesono int)
+returns varchar
+language plpgsql
+as
+$$
+DECLARE noyes varchar;
+BEGIN
+Select case when yesono = 1
+Then 'active'
+Else 'not active'
+end into noyes;
+return noyes;
+END;
+$$;
+
+Table Creation:
+Code to create summary and detailed tables:
+Summary table:
+CREATE TABLE Summary_Table (
+  "Month" varchar(12) NOT NULL,
+  "Year" int NOT NULL,
+   Active_users int NOT NULL,
+  PRIMARY KEY ("Month", "Year", Active_users)
+);
+
+
+
+
+
+
+Detailed table:
+CREATE TABLE Detailed_Table (
+  rent_id int Primary Key, 
+  customer_id int not null,
+  First_name varchar(255),
+  Last_name varchar(255), 
+  "Month" varchar(12) NOT NULL,
+  "Year" int NOT NULL,
+   Return_Date timestamp,
+   Status varchar not null
+);
+
+
+Query to Table:
+Query to insert data into the  summary and detailed tables:
+
+Summary Table
+insert into Summary_Table
+select TO_char(rental_date, 'Month') as "Month", extract(year from r.rental_date) as "Year", count(distinct(c.customer_id)) as active_users
+from customer c
+join rental r on r.customer_id = c.customer_id
+where active = 1 and extract(year from rental_date) = 2005
+group by "Month", "Year"
+order by "Month", "Year";
+
+
+
+
+
+
+
+
+
+
+
+Detailed Table
+insert into Detailed_Table
+select r.rental_id as rent_id, c.customer_id as customer_id,  c.first_name as first_name, c.last_name as last_name, TO_char(rental_date, 'Month') as "Month", extract(year from r.rental_date) as "Year", r.return_date as return_date, bin_to_char(active) as status 
+from customer c
+join rental r on r.customer_id = c.customer_id
+where extract(year from rental_date) = 2005
+Order by c.customer_id, return desc;
+
+Triggers:
+
+Trigger that refreshes data in summary table from the detailed table:
+
+Create trigger cont_update
+After insert or update
+On detailed_table
+For each statement
+Execute procedure cont_up_func()
+
+Create or replace function cont_up_func()
+Returns trigger
+Language plpgsql
+As $$
+Begin
+Delete from summary_table;
+Insert into summary_table
+select "Month", "Year", count(distinct(customer_id)) 
+from detailed_table
+where status = 'active'
+Group by "Month", "Year"
+order by to_date("Month", 'month') asc;
+Return null;
+End;
+$$;
+Stored procedure:
+Stored procedure to refresh data in both summary and detailed tables:
+
+DROP PROCEDURE if exists delete_and_refresh();
+
+Create or replace procedure delete_and_refresh()
+Language plpgsql
+As
+$$
+Begin
+Delete from summary_table;
+Delete from detailed_table;
+insert into Detailed_Table
+select r.rental_id as rent_id, c.customer_id as customer_id,  c.first_name as first_name, c.last_name as last_name, TO_char(rental_date, 'Month') as "Month", extract(year from r.rental_date) as "Year", r.return_date as return_date, bin_to_char(active) as status 
+from customer c
+join rental r on r.customer_id = c.customer_id
+where extract(year from rental_date) = 2005
+Order by c.customer_id, return_date desc; 
+End;
+$$;
+
+call delete_and_refresh();
+
+Scheduling Tools:
+
+Automating stored procedure: 
+
+A good scheduling tool would be linux crontab, which can schedule a cronjob to refresh the data via a script based on a specific schedule. I would write a script that calls the stored procedure at 11:57 PM at the end of each month. 
+
+
+
+Video Link:
+https://wgu.hosted.panopto.com/Panopto/Pages/Viewer.aspx?id=c063279d-7e90-43f9-b40b-b359001592aa
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+References: 
+
+PostgreSQL Global Development Group. 2025. Trigger functions — PL/pgSQL documentation. Available at: https://www.postgresql.org/docs/current/plpgsql-trigger.html (Accessed: September 3, 2025).
+
+Western Governors University. (2025). Student-Facing Resources. Retrieved September 6, 2025, from internal WGU SharePoint site: https://westerngovernorsuniversity.sharepoint.com/.../Student%20Facing%20Resources
+
+Malik, U., Goldwasser, M., & Johnston, B. (2019). Sql for data analytics : Perform fast and efficient data analysis with the power of sql. Packt Publishing, Limited.
+

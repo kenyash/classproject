@@ -1,0 +1,124 @@
+Drop function if exists bin_to_char;
+Create or replace function bin_to_char(yesono int)
+returns varchar
+language plpgsql
+as
+$$
+DECLARE noyes varchar;
+BEGIN
+Select case when yesono = 1
+Then 'active'
+Else 'not active'
+end into noyes;
+return noyes;
+END;
+$$;
+
+DROP TABLE if exists Summary_Table;
+
+CREATE TABLE Summary_Table (
+  "Month" varchar(12) NOT NULL,
+  "Year" int NOT NULL,
+   Active_users int NOT NULL,
+  PRIMARY KEY ("Month", "Year", Active_users)
+);
+
+
+insert into Summary_Table
+select TO_char(rental_date, 'Month') as "Month", extract(year from r.rental_date) as "Year", count(distinct(c.customer_id)) as active_users
+from customer c
+join rental r on r.customer_id = c.customer_id
+where active = 1 and extract(year from rental_date) = 2005
+group by "Month", "Year"
+order by "Month", "Year";
+
+select * from summary_table;
+
+DROP TABLE if exists detailed_table;
+delete from summary_table; 
+
+
+CREATE TABLE Detailed_Table (
+  rent_id int Primary Key, 
+  customer_id int not null,
+  First_name varchar(255),
+  Last_name varchar(255), 
+  "Month" varchar(12) NOT NULL,
+  "Year" int NOT NULL,
+   Return_Date timestamp,
+   Status varchar not null
+);
+
+insert into Detailed_Table
+select r.rental_id as rent_id, c.customer_id as customer_id,  c.first_name as first_name, c.last_name as last_name, TO_char(rental_date, 'Month') as "Month", extract(year from r.rental_date) as "Year", r.return_date as return_date, bin_to_char(active) as status 
+from customer c
+join rental r on r.customer_id = c.customer_id
+where extract(year from rental_date) = 2005
+Order by c.customer_id, return desc;
+
+select * from detailed_table
+where Status = 'not active';
+
+Drop Trigger if exists cont_update on detailed_table;
+
+Create trigger cont_update
+After insert or update
+On detailed_table
+For each statement
+Execute procedure cont_up_func()
+
+
+Create or replace function cont_up_func()
+Returns trigger
+Language plpgsql
+As $$
+Begin
+Delete from summary_table;
+Insert into summary_table
+select "Month", "Year", count(distinct(customer_id)) 
+from detailed_table
+where status = 'active'
+Group by "Month", "Year"
+order by to_date("Month", 'month') asc;
+Return null;
+End;
+$$;
+
+insert into Detailed_Table
+select r.rental_id as rent_id, c.customer_id as customer_id,  c.first_name as first_name, c.last_name as last_name, TO_char(rental_date, 'Month') as "Month", extract(year from r.rental_date) as "Year", r.return_date as return_date, bin_to_char(active) as status 
+from customer c
+join rental r on r.customer_id = c.customer_id
+where extract(year from rental_date) = 2006
+Order by c.customer_id, return_date desc; 
+
+select * from detailed_table;
+select * from summary_table; 
+
+
+UPDATE Detailed_Table
+SET "Month" = 'October'
+WHERE TRIM("Month") = 'July';
+
+DROP PROCEDURE if exists delete_and_refresh;
+
+Create or replace procedure delete_and_refresh()
+Language plpgsql
+As
+$$
+Begin
+Delete from summary_table;
+Delete from detailed_table;
+insert into Detailed_Table
+select r.rental_id as rent_id, c.customer_id as customer_id,  c.first_name as first_name, c.last_name as last_name, TO_char(rental_date, 'Month') as "Month", extract(year from r.rental_date) as "Year", r.return_date as return_date, bin_to_char(active) as status 
+from customer c
+join rental r on r.customer_id = c.customer_id
+where extract(year from rental_date) = 2005
+Order by c.customer_id, return_date desc; 
+End;
+$$;
+
+call delete_and_refresh();
+
+select * from detailed_table;
+select * from summary_table; 
+
